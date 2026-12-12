@@ -56,8 +56,95 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function isTextInputElement(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA') return true;
+    if (tag !== 'INPUT') return false;
+    const type = (el.type || 'text').toLowerCase();
+    return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'hidden'].includes(type);
+  }
+
+  /* ---------- Mobile Virtual Keyboard & Viewport Stability ---------- */
+  function initKeyboardStability() {
+    const root = document.documentElement;
+    let lastWidth = window.innerWidth;
+    let stableHeight = window.innerHeight;
+    let savedScrollY = window.scrollY;
+    let focusOutTimer = null;
+
+    const lockStableVh = (force = false) => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (force || w !== lastWidth) {
+        lastWidth = w;
+        stableHeight = h;
+        root.style.setProperty('--stable-vh', `${stableHeight}px`);
+      }
+    };
+
+    lockStableVh(true);
+
+    window.addEventListener('resize', () => {
+      if (isTextInputElement(document.activeElement) && window.innerWidth === lastWidth) {
+        return;
+      }
+      lockStableVh(false);
+    }, { passive: true });
+
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => lockStableVh(true), 220);
+    }, { passive: true });
+
+    const updateKeyboardInset = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      if (!isTextInputElement(document.activeElement)) {
+        root.style.setProperty('--kb-inset', '0px');
+        return;
+      }
+      const delta = Math.max(0, Math.round(stableHeight - vv.height));
+      root.style.setProperty('--kb-inset', delta > 100 ? `${delta}px` : '0px');
+    };
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateKeyboardInset, { passive: true });
+    }
+
+    document.addEventListener('focusin', (e) => {
+      if (!isTextInputElement(e.target)) return;
+      clearTimeout(focusOutTimer);
+      savedScrollY = window.scrollY;
+      document.body.classList.add('keyboard-open');
+      updateKeyboardInset();
+    });
+
+    document.addEventListener('focusout', (e) => {
+      if (!isTextInputElement(e.target)) return;
+      clearTimeout(focusOutTimer);
+      focusOutTimer = setTimeout(() => {
+        if (isTextInputElement(document.activeElement)) return;
+        document.body.classList.remove('keyboard-open');
+        root.style.setProperty('--kb-inset', '0px');
+
+        const vv = window.visualViewport;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const clampedY = Math.min(Math.max(0, savedScrollY), maxScroll);
+        const viewportShifted = vv && Math.abs(vv.offsetTop) > 1;
+        const driftedPastEnd = window.scrollY > maxScroll + 1;
+        const insideOverlay = Boolean(e.target.closest('.filter-panel, .modal-dialog, .settings-panel'));
+
+        if (viewportShifted || driftedPastEnd || insideOverlay) {
+          window.scrollTo({ top: clampedY, behavior: 'instant' });
+        }
+      }, 120);
+    });
+  }
+
   /* ---------- Init ---------- */
   document.addEventListener('DOMContentLoaded', () => {
+    initKeyboardStability();
     applySavedAppearance();
     renderSettingsControls();
     renderFilterControls();
@@ -623,6 +710,9 @@
     const clean = query.trim();
     if (!clean) return;
 
+    if (isTextInputElement(document.activeElement)) {
+      document.activeElement.blur();
+    }
     closeSearchSuggestions();
     if (state.searchAbortController) {
       state.searchAbortController.abort();
@@ -1239,8 +1329,9 @@
       btn.addEventListener('click', () => {
         const dest = btn.dataset.mobileNav;
         if (dest === 'search') {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          setTimeout(() => $('conciergeInput').focus(), 220);
+          closeAllPopovers();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          $('conciergeInput')?.focus({ preventScroll: true });
           return;
         }
         switchView(dest);
@@ -1372,7 +1463,7 @@
       $('clearSearchBtn').classList.add('hidden');
       searchWrap?.classList.remove('has-text');
       closeSearchSuggestions();
-      searchInput.focus();
+      searchInput.focus({ preventScroll: true });
     });
 
     $('searchSuggestions')?.addEventListener('click', (e) => {
@@ -1436,7 +1527,12 @@
       row.scrollBy({ left: dir * (row.clientWidth + gap), behavior: 'smooth' });
     });
 
+    let lastShelfWidth = window.innerWidth;
     window.addEventListener('resize', () => {
+      if (isTextInputElement(document.activeElement) && window.innerWidth === lastShelfWidth) {
+        return;
+      }
+      lastShelfWidth = window.innerWidth;
       document.querySelectorAll('.collection-row').forEach(syncShelfArrows);
     }, { passive: true });
 
@@ -1884,7 +1980,7 @@
       if (e.key === '/' && !inField && !modalOpen) {
         e.preventDefault();
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        searchInput.focus();
+        searchInput.focus({ preventScroll: true });
         searchInput.select();
         return;
       }
