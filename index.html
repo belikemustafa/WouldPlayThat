@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
   <!-- Ambient Archive Glow -->
   <div class="ambient-vignette" aria-hidden="true"></div>
 
@@ -74,7 +75,7 @@
   <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
 
   <!-- Main Content -->
-  <main class="main-shell">
+  <main class="main-shell" id="main-content" tabindex="-1">
     <!-- Concierge Game Search -->
     <section class="search-bar-section">
       <form id="conciergeSearchForm" class="concierge-form" autocomplete="off">
@@ -695,7 +696,7 @@
       <div class="auth-header">
         <span class="eyebrow">MEMBER VAULT</span>
         <h2 id="authModalTitle">Log In to Would Play That</h2>
-        <p class="helper-note">Passwords are salted &amp; SHA-256 hashed locally. Each player keeps a private game backlog.</p>
+        <p class="helper-note">Passwords are salted &amp; PBKDF2-SHA256 hashed locally. Each player keeps a private game backlog.</p>
       </div>
 
       <div class="auth-tabs" id="authTabs">
