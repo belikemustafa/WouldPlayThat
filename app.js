@@ -7,6 +7,35 @@
   const CFG = window.WPT_CONFIG;
   const API = window.WPT_API;
 
+  function sanitizeHttpUrl(raw) {
+    try {
+      const u = new URL(String(raw || ''));
+      return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function sanitizeCssUrl(raw) {
+    const safe = sanitizeHttpUrl(raw);
+    return safe ? safe.replace(/['"()\\]/g, (ch) => encodeURIComponent(ch)) : '';
+  }
+
+  // Capture-phase fallback handler for image errors (avoids inline onerror under strict CSP)
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG') return;
+      if (img.dataset.hideOnError === '1') {
+        img.style.display = 'none';
+      } else if (img.dataset.removeOnError === '1') {
+        img.remove();
+      }
+    },
+    true
+  );
+
   const SVG_LAUREL = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 4C3.5 7 3.5 14 8 19M17 4c3.5 3 3.5 10-1 15M8 19h8"/></svg>`;
 
   const state = {
@@ -684,8 +713,8 @@
         return `
           <button type="button" class="search-sugg-item" role="option" data-sugg-open="${escapeHtml(item.id)}" data-payload="${metaData}">
             ${
-              item.posterUrl
-                ? `<img class="search-sugg-thumb" src="${item.posterUrl}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'" />`
+              sanitizeHttpUrl(item.posterUrl)
+                ? `<img class="search-sugg-thumb" src="${escapeHtml(sanitizeHttpUrl(item.posterUrl))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-hide-on-error="1" />`
                 : `<div class="search-sugg-thumb search-sugg-thumb-fallback" aria-hidden="true">◈</div>`
             }
             <div class="search-sugg-meta">
@@ -966,12 +995,17 @@
       const hltbUrl = `https://howlongtobeat.com/?q=${encodeURIComponent(d.displayTitle)}`;
       const mcUrl = `https://www.metacritic.com/search/${encodeURIComponent(d.displayTitle)}/`;
 
+      const safeBackdropCss = sanitizeCssUrl(d.backdropUrl);
+      const safePosterUrl = sanitizeHttpUrl(d.posterUrl);
+      const safeDealUrl = sanitizeHttpUrl(d.dealUrl);
+      const safeSteamUrl = sanitizeHttpUrl(d.steamUrl);
+
       body.innerHTML = `
-        <div class="detail-banner detail-game-banner" ${d.backdropUrl ? `style="background-image:url('${d.backdropUrl}')"` : ''}></div>
+        <div class="detail-banner detail-game-banner" ${safeBackdropCss ? `style="background-image:url('${escapeHtml(safeBackdropCss)}')"` : ''}></div>
         <div class="detail-content">
           ${
-            d.posterUrl
-              ? `<img class="detail-poster" src="${d.posterUrl}" data-fallback-src="${escapeHtml(d.fallbackPosterUrl || '')}" alt="${escapeHtml(d.displayTitle)}" data-fallback-title="${escapeHtml(d.displayTitle)}" data-fallback-sub="${escapeHtml(d.studio)}" />`
+            safePosterUrl
+              ? `<img class="detail-poster" src="${escapeHtml(safePosterUrl)}" data-fallback-src="${escapeHtml(sanitizeHttpUrl(d.fallbackPosterUrl || ''))}" alt="${escapeHtml(d.displayTitle)}" referrerpolicy="no-referrer" data-fallback-title="${escapeHtml(d.displayTitle)}" data-fallback-sub="${escapeHtml(d.studio)}" />`
               : buildCoverPlaceholderHTML(d.displayTitle, d.studio, 'detail-poster')
           }
           <div>
@@ -1007,10 +1041,10 @@
               <button class="btn-accent" id="detailBriefingBtn">Game Briefing</button>
               <button class="btn-outline" id="detailBacklogBtn">${saved ? '✓ In Backlog' : '+ Backlog'}</button>
               ${
-                d.dealUrl
-                  ? `<a class="btn-outline" target="_blank" rel="noopener noreferrer" href="${d.dealUrl}">Best PC Deal ($${d.salePrice.toFixed(2)}) ↗</a>`
-                  : d.steamUrl
-                  ? `<a class="btn-outline" target="_blank" rel="noopener noreferrer" href="${d.steamUrl}">Steam ↗</a>`
+                safeDealUrl
+                  ? `<a class="btn-outline" target="_blank" rel="noopener noreferrer" href="${escapeHtml(safeDealUrl)}">Best PC Deal ($${d.salePrice.toFixed(2)}) ↗</a>`
+                  : safeSteamUrl
+                  ? `<a class="btn-outline" target="_blank" rel="noopener noreferrer" href="${escapeHtml(safeSteamUrl)}">Steam ↗</a>`
                   : ''
               }
               <a class="btn-ghost" target="_blank" rel="noopener noreferrer" href="${ytTrailerUrl}">Trailer ↗</a>
@@ -1071,8 +1105,8 @@
         </div>
 
         ${
-          game.backdropUrl
-            ? `<img class="briefing-hero-img" src="${game.backdropUrl}" alt="${escapeHtml(game.displayTitle)}" onerror="this.remove()" />`
+          sanitizeHttpUrl(game.backdropUrl)
+            ? `<img class="briefing-hero-img" src="${escapeHtml(sanitizeHttpUrl(game.backdropUrl))}" alt="${escapeHtml(game.displayTitle)}" referrerpolicy="no-referrer" data-remove-on-error="1" />`
             : ''
         }
 
@@ -1093,10 +1127,10 @@
         <div class="reader-footer-cta" style="gap:0.65rem;flex-wrap:wrap;">
           <a class="btn-accent" href="${ytTrailerUrl}" target="_blank" rel="noopener noreferrer">Watch Official Trailer ↗</a>
           ${
-            game.dealUrl
-              ? `<a class="btn-outline" href="${game.dealUrl}" target="_blank" rel="noopener noreferrer">View Live PC Deal ($${game.salePrice.toFixed(2)}) ↗</a>`
-              : game.steamUrl
-              ? `<a class="btn-outline" href="${game.steamUrl}" target="_blank" rel="noopener noreferrer">Open on Steam ↗</a>`
+            sanitizeHttpUrl(game.dealUrl)
+              ? `<a class="btn-outline" href="${escapeHtml(sanitizeHttpUrl(game.dealUrl))}" target="_blank" rel="noopener noreferrer">View Live PC Deal ($${game.salePrice.toFixed(2)}) ↗</a>`
+              : sanitizeHttpUrl(game.steamUrl)
+              ? `<a class="btn-outline" href="${escapeHtml(sanitizeHttpUrl(game.steamUrl))}" target="_blank" rel="noopener noreferrer">Open on Steam ↗</a>`
               : ''
           }
         </div>
@@ -1217,13 +1251,61 @@
     attachCoverFallbacks(grid);
   }
 
-  /* ---------- Member Auth ---------- */
-  async function sha256(text) {
+  /* ---------- Member Auth (PBKDF2-SHA256 with Legacy Migration) ---------- */
+  const PBKDF2_ITERATIONS = 100000;
+
+  async function legacySha256(text) {
     const buf = new TextEncoder().encode(text);
     const hash = await crypto.subtle.digest('SHA-256', buf);
     return Array.from(new Uint8Array(hash))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
+  }
+
+  function bytesToHex(bytes) {
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  function hexToBytes(hex) {
+    const clean = String(hex || '').trim();
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  async function derivePbkdf2Hash(password, saltHex, iterations = PBKDF2_ITERATIONS) {
+    const enc = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: hexToBytes(saltHex), iterations, hash: 'SHA-256' },
+      keyMaterial,
+      256
+    );
+    return bytesToHex(new Uint8Array(bits));
+  }
+
+  async function createPasswordRecord(password) {
+    const salt = new Uint8Array(16);
+    crypto.getRandomValues(salt);
+    const saltHex = bytesToHex(salt);
+    const hash = await derivePbkdf2Hash(password, saltHex, PBKDF2_ITERATIONS);
+    return { algo: 'pbkdf2-sha256', iter: PBKDF2_ITERATIONS, salt: saltHex, hash };
+  }
+
+  async function verifyUserPassword(username, password, record) {
+    if (!record) return { ok: false, migrate: false };
+    if (record.algo === 'pbkdf2-sha256' && record.salt && record.hash) {
+      const iter = Number.isInteger(record.iter) && record.iter >= 10000 ? record.iter : PBKDF2_ITERATIONS;
+      const derived = await derivePbkdf2Hash(password, record.salt, iter);
+      return { ok: derived === record.hash, migrate: false };
+    }
+    // Legacy single-round SHA-256 verification (auto-migrated on success)
+    const legacy = await legacySha256(`${username}::wpt_vault_salt::${password}`);
+    return { ok: legacy === record.hash, migrate: legacy === record.hash };
   }
 
   function openAuthModal(mode = 'login') {
@@ -1285,7 +1367,6 @@
     }
 
     const users = JSON.parse(localStorage.getItem(CFG.STORAGE_KEYS.USERS) || '{}');
-    const hashed = await sha256(`${username}::wpt_vault_salt::${password}`);
 
     if (state.authMode === 'signup') {
       if (password !== $('authConfirmPassword').value) {
@@ -1299,16 +1380,23 @@
         return;
       }
       const displayName = $('authDisplayName').value.trim() || username;
-      users[username] = { hash: hashed, displayName, createdAt: Date.now() };
+      const pwRec = await createPasswordRecord(password);
+      users[username] = { ...pwRec, displayName, createdAt: Date.now() };
       localStorage.setItem(CFG.STORAGE_KEYS.USERS, JSON.stringify(users));
       state.activeUser = username;
       localStorage.setItem(CFG.STORAGE_KEYS.ACTIVE_USER, username);
       showToast(`Welcome, ${displayName}!`);
     } else {
-      if (!users[username] || users[username].hash !== hashed) {
+      const check = await verifyUserPassword(username, password, users[username]);
+      if (!check.ok) {
         errEl.textContent = 'Incorrect username or password.';
         errEl.classList.remove('hidden');
         return;
+      }
+      if (check.migrate) {
+        const pwRec = await createPasswordRecord(password);
+        users[username] = { ...users[username], ...pwRec };
+        localStorage.setItem(CFG.STORAGE_KEYS.USERS, JSON.stringify(users));
       }
       state.activeUser = username;
       localStorage.setItem(CFG.STORAGE_KEYS.ACTIVE_USER, username);
