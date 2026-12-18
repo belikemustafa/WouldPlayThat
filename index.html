@@ -707,19 +707,19 @@
       <form id="authForm" class="form-stack">
         <label class="field-row hidden" id="authDisplayNameRow">
           <span>Display Name</span>
-          <input type="text" id="authDisplayName" placeholder="e.g. Mustafa" autocomplete="name" />
+          <input type="text" id="authDisplayName" maxlength="64" placeholder="e.g. Mustafa" autocomplete="name" />
         </label>
         <label class="field-row">
           <span>Username</span>
-          <input type="text" id="authUsername" required minlength="3" placeholder="e.g. completionist" autocomplete="username" />
+          <input type="text" id="authUsername" required minlength="3" maxlength="32" placeholder="e.g. completionist" autocomplete="username" />
         </label>
         <label class="field-row">
           <span>Password</span>
-          <input type="password" id="authPassword" required minlength="4" placeholder="••••••••" autocomplete="current-password" />
+          <input type="password" id="authPassword" required minlength="4" maxlength="128" placeholder="••••••••" autocomplete="current-password" />
         </label>
         <label class="field-row hidden" id="authConfirmRow">
           <span>Confirm Password</span>
-          <input type="password" id="authConfirmPassword" placeholder="••••••••" autocomplete="new-password" />
+          <input type="password" id="authConfirmPassword" maxlength="128" placeholder="••••••••" autocomplete="new-password" />
         </label>
         <p class="auth-error hidden" id="authErrorText"></p>
         <button type="submit" class="btn-accent" id="authSubmitBtn">Log In</button>

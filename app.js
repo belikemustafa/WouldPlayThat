@@ -330,7 +330,7 @@
     if (state.heroItems.length < 2) return;
     const nextItem = state.heroItems[(state.heroIndex + 1) % state.heroItems.length];
     if (!nextItem) return;
-    [nextItem.backdropUrl, nextItem.posterUrl].filter(Boolean).forEach((src) => {
+    [nextItem.backdropUrl, nextItem.posterUrl].map(sanitizeHttpUrl).filter(Boolean).forEach((src) => {
       const img = new Image();
       img.decoding = 'async';
       img.src = src;
@@ -342,23 +342,26 @@
     const item = state.heroItems[state.heroIndex];
     const saved = isInBacklog(item.id);
     const metaPayload = serializeBacklogPayload(item);
+    const safeBackdropCss = sanitizeCssUrl(item.backdropUrl);
+    const safePosterUrl = sanitizeHttpUrl(item.posterUrl);
+    const safeFallbackUrl = sanitizeHttpUrl(item.fallbackPosterUrl || '');
 
     $('heroTrack').innerHTML = `
       <div class="hero-slide hero-game-slide">
-        ${item.backdropUrl ? `<div class="hero-backdrop-art" style="background-image:url('${item.backdropUrl}')"></div>` : ''}
+        ${safeBackdropCss ? `<div class="hero-backdrop-art" style="background-image:url('${escapeHtml(safeBackdropCss)}')"></div>` : ''}
         <div class="hero-layout">
           <div class="hero-box-wrap">
             ${
-              item.posterUrl
-                ? `<img class="hero-box-art" src="${item.posterUrl}" data-fallback-src="${escapeHtml(item.fallbackPosterUrl || '')}" alt="${escapeHtml(item.displayTitle)}" fetchpriority="high" decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
+              safePosterUrl
+                ? `<img class="hero-box-art" src="${escapeHtml(safePosterUrl)}" data-fallback-src="${escapeHtml(safeFallbackUrl)}" alt="${escapeHtml(item.displayTitle)}" fetchpriority="high" decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
                 : buildCoverPlaceholderHTML(item.displayTitle, item.studio, 'hero-box-art')
             }
           </div>
           <div class="hero-content">
             <div class="hero-badges">
-              <span class="award-badge">${escapeHtml(item.studio)} · ${item.displayYear}${item.hours ? ` · ~${item.hours}h` : ''}</span>
-              ${item.hasMetacritic ? `<span class="rating-pill rating-mc">MC ${item.metacritic}</span>` : ''}
-              ${item.hasPlayerScore ? `<span class="rating-pill rating-user">★ ${item.playerScore.toFixed(1)}</span>` : ''}
+              <span class="award-badge">${escapeHtml(item.studio)} · ${escapeHtml(item.displayYear)}${item.hours ? ` · ~${escapeHtml(item.hours)}h` : ''}</span>
+              ${item.hasMetacritic ? `<span class="rating-pill rating-mc">MC ${escapeHtml(item.metacritic)}</span>` : ''}
+              ${item.hasPlayerScore ? `<span class="rating-pill rating-user">★ ${Number(item.playerScore).toFixed(1)}</span>` : ''}
               ${item.awardBadge ? `<span class="award-badge">${SVG_LAUREL} ${escapeHtml(item.awardBadge)}</span>` : ''}
             </div>
             <h1 class="hero-title">${escapeHtml(item.displayTitle)}</h1>
@@ -502,7 +505,7 @@
 
   function syncFilterBadges() {
     const f = state.filters;
-    const platLabel = f.platform === 'all' ? 'All' : CFG.PLATFORMS[f.platform] || f.platform;
+    const platLabel = f.platform === 'all' ? 'All' : (Object.hasOwn(CFG.PLATFORMS, f.platform) ? CFG.PLATFORMS[f.platform] : f.platform);
     const modeObj = CFG.MODES.find((m) => m.code === f.mode);
     const modeLabel = f.mode ? modeObj?.name || f.mode : 'Any';
     $('badge-platform').textContent = `${platLabel} · ${modeLabel}`;
@@ -562,7 +565,7 @@
   function renderActiveFilterStrip() {
     const f = state.filters;
     const chips = [];
-    if (f.platform !== 'all') chips.push({ type: 'platform', id: '', label: CFG.PLATFORMS[f.platform] || f.platform });
+    if (f.platform !== 'all') chips.push({ type: 'platform', id: '', label: Object.hasOwn(CFG.PLATFORMS, f.platform) ? CFG.PLATFORMS[f.platform] : f.platform });
     if (f.mode) chips.push({ type: 'mode', id: '', label: CFG.MODES.find((m) => m.code === f.mode)?.name || f.mode });
     if (f.minMetacritic > 0) chips.push({ type: 'metacritic', id: '', label: `Metacritic ≥ ${f.minMetacritic}` });
     if (f.minPlayerScore > 0) chips.push({ type: 'playerscore', id: '', label: `Player ≥ ${f.minPlayerScore.toFixed(1)}★` });
@@ -706,9 +709,9 @@
         const metaData = serializeBacklogPayload(item);
         const sub = [item.studio, item.displayYear !== '—' ? item.displayYear : ''].filter(Boolean).join(' · ');
         const scoreTag = item.hasMetacritic
-          ? `<span class="rating-pill rating-mc">MC ${item.metacritic}</span>`
+          ? `<span class="rating-pill rating-mc">MC ${escapeHtml(item.metacritic)}</span>`
           : item.hasPlayerScore
-          ? `<span class="rating-pill rating-user">★ ${item.playerScore.toFixed(1)}</span>`
+          ? `<span class="rating-pill rating-user">★ ${Number(item.playerScore).toFixed(1)}</span>`
           : '';
         return `
           <button type="button" class="search-sugg-item" role="option" data-sugg-open="${escapeHtml(item.id)}" data-payload="${metaData}">
@@ -859,7 +862,7 @@
       };
 
       const handleFailure = () => {
-        const secondary = img.dataset.fallbackSrc;
+        const secondary = sanitizeHttpUrl(img.dataset.fallbackSrc);
         if (!triedSecondary && secondary && img.src !== secondary) {
           triedSecondary = true;
           img.src = secondary;
@@ -885,17 +888,18 @@
     missing.forEach((item) => {
       API.hydrateWikiCover(item)
         .then((url) => {
-          if (!url || !rootEl.isConnected) return;
+          const safeUrl = sanitizeHttpUrl(url);
+          if (!safeUrl || !rootEl.isConnected) return;
           const card = rootEl.querySelector(`[data-id="${CSS.escape(item.id)}"]`);
           const placeholder = card?.querySelector('.poster-wrap .poster-placeholder');
           if (!card || !placeholder) return;
 
           const img = document.createElement('img');
-          img.src = url;
+          img.src = safeUrl;
           img.alt = item.displayTitle;
           img.loading = 'lazy';
           img.decoding = 'async';
-          img.dataset.fallbackSrc = item.fallbackPosterUrl || '';
+          img.dataset.fallbackSrc = sanitizeHttpUrl(item.fallbackPosterUrl || '');
           img.dataset.fallbackTitle = item.displayTitle;
           img.dataset.fallbackSub = item.studio || '';
           placeholder.replaceWith(img);
@@ -933,22 +937,24 @@
     const saved = isInBacklog(item.id);
     const metaData = serializeBacklogPayload(item);
     const hasDeal = item.salePrice != null && item.savings > 0;
+    const safePosterUrl = sanitizeHttpUrl(item.posterUrl);
+    const safeFallbackUrl = sanitizeHttpUrl(item.fallbackPosterUrl || '');
     const platTags = (item.platforms || [])
       .slice(0, 2)
-      .map((p) => `<span class="card-plat-chip">${escapeHtml(SHORT_PLAT_LABELS[p] || p)}</span>`)
+      .map((p) => `<span class="card-plat-chip">${escapeHtml(Object.hasOwn(SHORT_PLAT_LABELS, p) ? SHORT_PLAT_LABELS[p] : p)}</span>`)
       .join('');
 
     return `
       <article class="media-card" data-action="open-detail" data-id="${escapeHtml(item.id)}" data-payload="${metaData}">
         <div class="poster-wrap">
           ${
-            item.posterUrl
-              ? `<img src="${item.posterUrl}" data-fallback-src="${escapeHtml(item.fallbackPosterUrl || '')}" alt="${escapeHtml(item.displayTitle)}" loading="${eager ? 'eager' : 'lazy'}"${eager ? ' fetchpriority="high"' : ''} decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
+            safePosterUrl
+              ? `<img src="${escapeHtml(safePosterUrl)}" data-fallback-src="${escapeHtml(safeFallbackUrl)}" alt="${escapeHtml(item.displayTitle)}" loading="${eager ? 'eager' : 'lazy'}"${eager ? ' fetchpriority="high"' : ''} decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
               : buildCoverPlaceholderHTML(item.displayTitle, item.studio)
           }
           ${
             hasDeal
-              ? `<span class="card-laurel deal-laurel">-${item.savings}% · $${item.salePrice.toFixed(2)}</span>`
+              ? `<span class="card-laurel deal-laurel">-${escapeHtml(item.savings)}% · $${Number(item.salePrice).toFixed(2)}</span>`
               : item.awardBadge
               ? `<span class="card-laurel">${SVG_LAUREL} ACCLAIMED</span>`
               : ''
@@ -968,11 +974,11 @@
         <div class="card-body">
           <h3 class="card-title">${escapeHtml(item.displayTitle)}</h3>
           <div class="card-sub">${escapeHtml(item.studio || 'PC / Console')}</div>
-          <div class="card-meta-sub">${item.displayYear}${item.hours ? ` · ~${item.hours}h` : ''}</div>
+          <div class="card-meta-sub">${escapeHtml(item.displayYear)}${item.hours ? ` · ~${escapeHtml(item.hours)}h` : ''}</div>
           ${item.aiReason ? `<div class="card-sub" style="color:var(--accent);">${escapeHtml(item.aiReason)}</div>` : ''}
           <div class="ratings-strip">
-            ${item.hasMetacritic ? `<span class="rating-pill rating-mc">MC ${item.metacritic}</span>` : ''}
-            ${item.hasPlayerScore ? `<span class="rating-pill rating-user">★ ${item.playerScore.toFixed(1)}</span>` : ''}
+            ${item.hasMetacritic ? `<span class="rating-pill rating-mc">MC ${escapeHtml(item.metacritic)}</span>` : ''}
+            ${item.hasPlayerScore ? `<span class="rating-pill rating-user">★ ${Number(item.playerScore).toFixed(1)}</span>` : ''}
             ${!item.hasMetacritic && !item.hasPlayerScore ? `<span class="rating-pill rating-unrated">Unrated</span>` : ''}
           </div>
         </div>
@@ -989,7 +995,7 @@
     try {
       const d = await API.fetchGameDetails(id, fallbackPayload);
       const saved = isInBacklog(d.id);
-      const platLabels = (d.platforms || []).map((p) => CFG.PLATFORMS[p] || p).join(' · ') || 'PC';
+      const platLabels = (d.platforms || []).map((p) => (Object.hasOwn(CFG.PLATFORMS, p) ? CFG.PLATFORMS[p] : p)).join(' · ') || 'PC';
       const genreLabels = (d.genres || []).map((g) => CFG.GENRES.find((x) => x.id === g)?.name || g).join(' · ');
       const ytTrailerUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${d.displayTitle} ${d.displayYear} official trailer`)}`;
       const hltbUrl = `https://howlongtobeat.com/?q=${encodeURIComponent(d.displayTitle)}`;
@@ -1009,16 +1015,16 @@
               : buildCoverPlaceholderHTML(d.displayTitle, d.studio, 'detail-poster')
           }
           <div>
-            <p class="eyebrow">GAME DOSSIER · ${d.displayYear}${d.hours ? ` · ~${d.hours} HOURS MAIN STORY` : ''}</p>
+            <p class="eyebrow">GAME DOSSIER · ${escapeHtml(d.displayYear)}${d.hours ? ` · ~${escapeHtml(d.hours)} HOURS MAIN STORY` : ''}</p>
             <h2 class="detail-title" id="detailTitle">${escapeHtml(d.displayTitle)}</h2>
             <div class="detail-meta-line">${escapeHtml(genreLabels || 'Interactive Title')} · ${escapeHtml(platLabels)}</div>
 
             <div class="detail-badges-row">
-              ${d.hasMetacritic ? `<span class="rating-pill rating-mc" id="detailMcPill">Metacritic ${d.metacritic}/100</span>` : ''}
-              ${d.hasPlayerScore ? `<span class="rating-pill rating-user" id="detailUserPill">★ ${d.playerScore.toFixed(1)}/5 Players</span>` : ''}
+              ${d.hasMetacritic ? `<span class="rating-pill rating-mc" id="detailMcPill">Metacritic ${escapeHtml(d.metacritic)}/100</span>` : ''}
+              ${d.hasPlayerScore ? `<span class="rating-pill rating-user" id="detailUserPill">★ ${Number(d.playerScore).toFixed(1)}/5 Players</span>` : ''}
               ${
                 d.salePrice != null
-                  ? `<span class="rating-pill rating-deal">$${d.salePrice.toFixed(2)}${d.savings > 0 ? ` (-${d.savings}%)` : ''}</span>`
+                  ? `<span class="rating-pill rating-deal">$${Number(d.salePrice).toFixed(2)}${d.savings > 0 ? ` (-${escapeHtml(d.savings)}%)` : ''}</span>`
                   : ''
               }
               ${
@@ -1034,7 +1040,7 @@
               <div><strong>Developer</strong>${escapeHtml(d.studio || '—')}</div>
               <div><strong>Publisher</strong>${escapeHtml(d.publisher || '—')}</div>
               <div><strong>Platforms</strong>${escapeHtml(platLabels)}</div>
-              <div><strong>Playtime</strong>${d.hours ? `~${d.hours} hours` : 'Varies'}</div>
+              <div><strong>Playtime</strong>${d.hours ? `~${escapeHtml(d.hours)} hours` : 'Varies'}</div>
             </div>
 
             <div class="detail-actions">
@@ -1093,14 +1099,14 @@
       .join('');
 
     const platChips = (game.platforms || [])
-      .map((p) => CFG.PLATFORMS[p] || p)
+      .map((p) => (Object.hasOwn(CFG.PLATFORMS, p) ? CFG.PLATFORMS[p] : p))
       .map((name) => `<span class="chip">${escapeHtml(name)}</span>`)
       .join('');
 
     $('briefingStage').innerHTML = `
       <div class="reader-paper">
         <div class="reader-folio-head">
-          <span class="eyebrow">${escapeHtml(game.studio || 'ARCHIVE')} · ${game.displayYear}${game.hours ? ` · ~${game.hours} HOURS` : ''}</span>
+          <span class="eyebrow">${escapeHtml(game.studio || 'ARCHIVE')} · ${escapeHtml(game.displayYear)}${game.hours ? ` · ~${escapeHtml(game.hours)} HOURS` : ''}</span>
           <h2 class="reader-book-title">${escapeHtml(game.displayTitle)}</h2>
         </div>
 
@@ -1205,8 +1211,10 @@
   }
 
   function renderBacklogView() {
-    const users = JSON.parse(localStorage.getItem(CFG.STORAGE_KEYS.USERS) || '{}');
-    const displayName = state.activeUser ? users[state.activeUser]?.displayName || state.activeUser : 'Guest';
+    const users = readUsers();
+    const displayName = state.activeUser && Object.hasOwn(users, state.activeUser)
+      ? users[state.activeUser]?.displayName || state.activeUser
+      : 'Guest';
     $('backlogHeading').textContent = `${displayName}’s Game Backlog`;
 
     const list = getBacklog();
@@ -1223,13 +1231,15 @@
     }
 
     grid.innerHTML = filtered
-      .map(
-        (item) => `
+      .map((item) => {
+        const safePosterUrl = sanitizeHttpUrl(item.posterUrl);
+        const safeFallbackUrl = sanitizeHttpUrl(item.fallbackPosterUrl || '');
+        return `
       <article class="media-card" data-action="open-detail" data-id="${escapeHtml(item.id)}" data-payload="${serializeBacklogPayload(item)}">
         <div class="poster-wrap">
           ${
-            item.posterUrl
-              ? `<img src="${item.posterUrl}" data-fallback-src="${escapeHtml(item.fallbackPosterUrl || '')}" alt="${escapeHtml(item.displayTitle)}" loading="lazy" decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
+            safePosterUrl
+              ? `<img src="${escapeHtml(safePosterUrl)}" data-fallback-src="${escapeHtml(safeFallbackUrl)}" alt="${escapeHtml(item.displayTitle)}" loading="lazy" decoding="async" data-fallback-title="${escapeHtml(item.displayTitle)}" data-fallback-sub="${escapeHtml(item.studio)}" />`
               : buildCoverPlaceholderHTML(item.displayTitle, item.studio)
           }
           <button type="button" class="card-wl-btn ${item.completed ? 'saved' : ''}" data-action="toggle-completed" data-id="${escapeHtml(item.id)}" title="Mark Completed / To Play">
@@ -1239,20 +1249,52 @@
         <div class="card-body">
           <h3 class="card-title">${escapeHtml(item.displayTitle)}</h3>
           <div class="card-sub">${escapeHtml(item.studio || 'Archive')}</div>
-          <div class="card-meta-sub">${item.displayYear} · ${item.completed ? 'Completed' : 'To Play'}</div>
+          <div class="card-meta-sub">${escapeHtml(item.displayYear)} · ${item.completed ? 'Completed' : 'To Play'}</div>
           <div class="ratings-strip">
-            ${item.metacritic ? `<span class="rating-pill rating-mc">MC ${item.metacritic}</span>` : ''}
+            ${item.metacritic ? `<span class="rating-pill rating-mc">MC ${escapeHtml(item.metacritic)}</span>` : ''}
             ${item.playerScore ? `<span class="rating-pill rating-user">★ ${Number(item.playerScore).toFixed(1)}</span>` : ''}
           </div>
         </div>
-      </article>`
-      )
+      </article>`;
+      })
       .join('');
     attachCoverFallbacks(grid);
   }
 
   /* ---------- Member Auth (PBKDF2-SHA256 with Legacy Migration) ---------- */
   const PBKDF2_ITERATIONS = 100000;
+  const RESERVED_USER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+  function readUsers() {
+    const dict = Object.create(null);
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CFG.STORAGE_KEYS.USERS) || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return dict;
+      for (const key of Object.keys(parsed)) {
+        if (RESERVED_USER_KEYS.has(key)) continue;
+        const val = parsed[key];
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          dict[key] = val;
+        }
+      }
+    } catch {
+      return dict;
+    }
+    return dict;
+  }
+
+  function timingSafeEqualHex(a, b) {
+    const strA = String(a || '');
+    const strB = String(b || '');
+    const maxLen = Math.max(strA.length, strB.length);
+    let diff = strA.length ^ strB.length;
+    for (let i = 0; i < maxLen; i += 1) {
+      const ca = i < strA.length ? strA.charCodeAt(i) : 0;
+      const cb = i < strB.length ? strB.charCodeAt(i) : 0;
+      diff |= ca ^ cb;
+    }
+    return diff === 0 && maxLen > 0;
+  }
 
   async function legacySha256(text) {
     const buf = new TextEncoder().encode(text);
@@ -1297,15 +1339,19 @@
   }
 
   async function verifyUserPassword(username, password, record) {
-    if (!record) return { ok: false, migrate: false };
+    if (!record) {
+      await derivePbkdf2Hash(password, '00'.repeat(16), PBKDF2_ITERATIONS);
+      return { ok: false, migrate: false };
+    }
     if (record.algo === 'pbkdf2-sha256' && record.salt && record.hash) {
-      const iter = Number.isInteger(record.iter) && record.iter >= 10000 ? record.iter : PBKDF2_ITERATIONS;
+      const iter = Number.isInteger(record.iter) && record.iter >= 10000 && record.iter <= 600000 ? record.iter : PBKDF2_ITERATIONS;
       const derived = await derivePbkdf2Hash(password, record.salt, iter);
-      return { ok: derived === record.hash, migrate: false };
+      return { ok: timingSafeEqualHex(derived, record.hash), migrate: false };
     }
     // Legacy single-round SHA-256 verification (auto-migrated on success)
     const legacy = await legacySha256(`${username}::wpt_vault_salt::${password}`);
-    return { ok: legacy === record.hash, migrate: legacy === record.hash };
+    const match = timingSafeEqualHex(legacy, record.hash);
+    return { ok: match, migrate: match };
   }
 
   function openAuthModal(mode = 'login') {
@@ -1317,8 +1363,8 @@
   }
 
   function updateAuthUI() {
-    const users = JSON.parse(localStorage.getItem(CFG.STORAGE_KEYS.USERS) || '{}');
-    const isSignedIn = Boolean(state.activeUser && users[state.activeUser]);
+    const users = readUsers();
+    const isSignedIn = Boolean(state.activeUser && Object.hasOwn(users, state.activeUser));
 
     $('guestAuthButtons').classList.toggle('hidden', isSignedIn);
     $('memberProfileBtn').classList.toggle('hidden', !isSignedIn);
@@ -1355,18 +1401,29 @@
 
   async function handleAuthSubmit(e) {
     e.preventDefault();
-    const username = $('authUsername').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    const rawUsername = $('authUsername').value.trim();
     const password = $('authPassword').value;
     const errEl = $('authErrorText');
     errEl.classList.add('hidden');
 
-    if (username.length < 3) {
-      errEl.textContent = 'Username must be at least 3 letters or numbers.';
+    if (rawUsername !== rawUsername.normalize('NFKC') || !/^[A-Za-z0-9._-]{3,32}$/.test(rawUsername)) {
+      errEl.textContent = 'Username must be 3–32 ASCII letters, numbers, dots, underscores, or hyphens.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    const username = rawUsername.toLowerCase();
+    if (RESERVED_USER_KEYS.has(username)) {
+      errEl.textContent = 'That username is reserved.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (password.length < 4 || password.length > 128) {
+      errEl.textContent = 'Password must be between 4 and 128 characters.';
       errEl.classList.remove('hidden');
       return;
     }
 
-    const users = JSON.parse(localStorage.getItem(CFG.STORAGE_KEYS.USERS) || '{}');
+    const users = readUsers();
 
     if (state.authMode === 'signup') {
       if (password !== $('authConfirmPassword').value) {
@@ -1374,12 +1431,16 @@
         errEl.classList.remove('hidden');
         return;
       }
-      if (users[username]) {
+      if (Object.hasOwn(users, username)) {
         errEl.textContent = 'Username already registered. Please log in.';
         errEl.classList.remove('hidden');
         return;
       }
-      const displayName = $('authDisplayName').value.trim() || username;
+      const cleanDisplayName = $('authDisplayName').value
+        .replace(/[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069\u061C]/g, '')
+        .trim()
+        .slice(0, 64);
+      const displayName = cleanDisplayName || username;
       const pwRec = await createPasswordRecord(password);
       users[username] = { ...pwRec, displayName, createdAt: Date.now() };
       localStorage.setItem(CFG.STORAGE_KEYS.USERS, JSON.stringify(users));
@@ -1387,7 +1448,8 @@
       localStorage.setItem(CFG.STORAGE_KEYS.ACTIVE_USER, username);
       showToast(`Welcome, ${displayName}!`);
     } else {
-      const check = await verifyUserPassword(username, password, users[username]);
+      const record = Object.hasOwn(users, username) ? users[username] : null;
+      const check = await verifyUserPassword(username, password, record);
       if (!check.ok) {
         errEl.textContent = 'Incorrect username or password.';
         errEl.classList.remove('hidden');
@@ -1976,9 +2038,49 @@
         try {
           const imported = JSON.parse(reader.result);
           if (!Array.isArray(imported)) throw new Error();
-          saveBacklog(imported);
+          const sanitized = [];
+          for (const raw of imported.slice(0, 2000)) {
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+            const id = String(raw.id ?? '').trim().slice(0, 128);
+            const displayTitle = String(raw.displayTitle ?? raw.title ?? '').trim().slice(0, 200);
+            if (!id || !displayTitle) continue;
+            const mcNum = Number(raw.metacritic);
+            const metacritic = Number.isFinite(mcNum) && mcNum > 0 && mcNum <= 100 ? Math.round(mcNum) : null;
+            const psNum = Number(raw.playerScore);
+            const playerScore = Number.isFinite(psNum) && psNum > 0 && psNum <= 5 ? Number(psNum.toFixed(1)) : null;
+            const hrsNum = Number(raw.hours);
+            const hours = Number.isFinite(hrsNum) && hrsNum > 0 && hrsNum <= 10000 ? Math.round(hrsNum * 10) / 10 : null;
+            const steamNum = Number(raw.steamAppId);
+            const steamAppId = Number.isInteger(steamNum) && steamNum > 0 ? steamNum : null;
+            const addedNum = Number(raw.addedAt);
+            const addedAt = Number.isFinite(addedNum) && addedNum > 0 ? addedNum : Date.now();
+            sanitized.push({
+              id,
+              displayTitle,
+              studio: String(raw.studio ?? '').trim().slice(0, 160),
+              displayYear: String(raw.displayYear ?? '—').trim().slice(0, 16) || '—',
+              hours,
+              posterUrl: sanitizeHttpUrl(raw.posterUrl),
+              fallbackPosterUrl: sanitizeHttpUrl(raw.fallbackPosterUrl),
+              metacritic,
+              playerScore,
+              hasMetacritic: Boolean(metacritic),
+              hasPlayerScore: Boolean(playerScore),
+              awardBadge: String(raw.awardBadge ?? '').trim().slice(0, 160),
+              steamAppId,
+              wikiTitle: String(raw.wikiTitle ?? '').trim().slice(0, 200),
+              wikiUrl: sanitizeHttpUrl(raw.wikiUrl),
+              overview: String(raw.overview ?? '').trim().slice(0, 2000),
+              platforms: Array.isArray(raw.platforms)
+                ? raw.platforms.slice(0, 10).map((p) => String(p ?? '').trim().slice(0, 40)).filter(Boolean)
+                : [],
+              completed: Boolean(raw.completed),
+              addedAt
+            });
+          }
+          saveBacklog(sanitized);
           renderBacklogView();
-          showToast(`Imported ${imported.length} games.`);
+          showToast(`Imported ${sanitized.length} games.`);
         } catch {
           showToast('Invalid backlog JSON file.');
         }
@@ -2094,6 +2196,7 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 })();

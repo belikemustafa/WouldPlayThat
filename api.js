@@ -780,7 +780,7 @@ window.WPT_API = (() => {
   function expandQueryAlias(raw) {
     const clean = String(raw || '').trim();
     const key = clean.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    return SEARCH_ALIASES[key] || clean;
+    return Object.hasOwn(SEARCH_ALIASES, key) ? SEARCH_ALIASES[key] : clean;
   }
 
   function rankSearchResults(items, rawQuery, expandedQuery) {
@@ -1084,7 +1084,7 @@ window.WPT_API = (() => {
             .join(' ')
         );
       }
-      if (filters.platform !== 'all') queryParts.push(CFG.PLATFORMS[filters.platform] || filters.platform);
+      if (filters.platform !== 'all') queryParts.push(Object.hasOwn(CFG.PLATFORMS, filters.platform) ? CFG.PLATFORMS[filters.platform] : filters.platform);
       if (filters.yearFrom && filters.yearTo && filters.yearFrom === filters.yearTo) queryParts.push(String(filters.yearFrom));
 
       if (queryParts.length) {
@@ -1176,6 +1176,26 @@ window.WPT_API = (() => {
   }
 
   /* ---------- Optional Google Gemini Search Grounding ---------- */
+  function parseOutermostJson(text) {
+    const s = String(text || '');
+    const candidates = [];
+    const objStart = s.indexOf('{');
+    const objEnd = s.lastIndexOf('}');
+    if (objStart !== -1 && objEnd > objStart) candidates.push([objStart, objEnd]);
+    const arrStart = s.indexOf('[');
+    const arrEnd = s.lastIndexOf(']');
+    if (arrStart !== -1 && arrEnd > arrStart) candidates.push([arrStart, arrEnd]);
+    candidates.sort((a, b) => a[0] - b[0]);
+    for (const [start, end] of candidates) {
+      try {
+        return JSON.parse(s.slice(start, end + 1));
+      } catch {
+        // try next delimiter block
+      }
+    }
+    return null;
+  }
+
   async function geminiGroundedJson(promptText, cacheKey) {
     const geminiKey = getGeminiKey();
     if (!geminiKey) return null;
@@ -1199,16 +1219,10 @@ window.WPT_API = (() => {
     if (!res.ok) return null;
     const payload = await res.json();
     const rawText = payload?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-    const jsonMatch = rawText.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-    if (!jsonMatch) return null;
-
-    try {
-      const parsed = JSON.parse(jsonMatch[0]);
-      if (cacheKey) writeCache(cacheKey, parsed);
-      return parsed;
-    } catch {
-      return null;
-    }
+    const parsed = parseOutermostJson(rawText);
+    if (parsed === null) return null;
+    if (cacheKey) writeCache(cacheKey, parsed);
+    return parsed;
   }
 
   async function aiNaturalLanguageDiscover(userPrompt) {
